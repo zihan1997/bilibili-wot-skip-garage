@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         B站坦克世界 · 跳过车库
 // @namespace    zack.wot.bilibili
-// @version      0.1.4
+// @version      0.1.5
 // @description  本地识别录播中的车库、匹配等待和开局 HUD；悬浮球控制跳转与设置。
 // @match        https://www.bilibili.com/video/*
 // @grant        GM_getValue
@@ -72,10 +72,8 @@
     const green=bar(d,230,300,true),red=bar(d,340,410,false);
     const hud=green>=40&&red>=40;
     const garageScore=match(d,GARAGE,settings.garageTemplate);
-    const garage=!hud&&(settings.garageTemplate
-      ? garageScore>=.70&&redRatio>=.23
-      : redRatio>=.38&&whiteRatio>=.025);
-    const countdownScore=hud?match(d,COUNTDOWN,settings.countdownTemplate):-1;
+        const garage=!hud&&Array.isArray(settings.garageTemplate)&&garageScore>=.70&&redRatio>=.23;
+      const countdownScore=hud?match(d,COUNTDOWN,settings.countdownTemplate):-1;
     const countdown=hud&&countdownScore>=.58;
       const badgeScore=match(d,WAIT_BADGE,settings.waitTemplates?.[0]), typeScore=match(d,WAIT_TYPES,settings.waitTemplates?.[1]), waiting=!hud&&badgeScore>=.82&&typeScore>=.82;
     return {garage,hud,countdown,waiting,green,red,redRatio,whiteRatio,garageScore,countdownScore,badgeScore,typeScore,
@@ -178,7 +176,7 @@
     <div id="status" aria-live="polite">就绪 · 默认手动模式</div>
     <details><summary>识别调试与校准</summary>
       <button class="secondary" id="test">检测当前帧</button>
-      <button class="secondary" id="calGarage">标记当前帧为车库</button>
+      <button class="secondary" id="calGarage">标记当前帧为车库（首次必需）</button>
       <button class="secondary" id="calWait">标记当前帧为匹配等待</button>
       <button class="secondary" id="calCount">标记当前帧为倒计时</button>
       <button class="secondary" id="reset">重置识别模板</button>
