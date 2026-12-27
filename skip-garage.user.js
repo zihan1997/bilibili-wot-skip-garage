@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         B站坦克世界 · 跳过车库
 // @namespace    zack.wot.bilibili
-// @version      0.1.3
-// @description  本地识别录播中的车库和开局 HUD；悬浮球控制跳转与设置。
+// @version      0.1.4
+// @description  本地识别录播中的车库、匹配等待和开局 HUD；悬浮球控制跳转与设置。
 // @match        https://www.bilibili.com/video/*
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -17,6 +17,7 @@
   const W = 640, H = 360;
   const GARAGE = {x: 299, y: 4, w: 43, h: 15};
   const COUNTDOWN = {x: 305, y: 35, w: 31, h: 12};
+  const WAIT_BADGE={x:308,y:117,w:25,h:23}, WAIT_TYPES={x:276,y:169,w:9,h:58};
   const DEFAULT_COUNTDOWN = [107,107,107,108,107,106,106,107,118,107,108,107,107,104,144,129,129,135,132,102,107,107,107,107,109,109,107,109,109,108,108,107,108,94,90,97,99,111,106,65,115,106,101,127,79,111,105,115,107,127,104,108,80,84,106,111,75,99,111,107,107,108,106,106,255,255,255,254,106,141,255,160,78,116,178,111,108,255,255,255,109,106,108,219,99,107,92,255,255,135,105,106,107,105,104,255,21,254,210,90,241,91,84,74,255,255,254,255,255,95,255,100,102,102,214,252,255,58,255,41,127,99,106,106,103,102,255,162,80,36,64,255,255,255,51,86,231,127,63,255,93,255,98,101,105,214,83,69,255,255,255,235,94,105,104,100,100,255,80,217,255,90,255,255,255,35,55,255,255,95,255,88,255,87,104,67,205,64,43,94,254,55,208,97,103,102,99,99,255,34,255,224,78,255,113,255,35,255,142,82,252,255,87,255,84,48,252,175,190,255,101,174,68,255,103,97,99,98,98,255,178,255,214,74,255,39,251,38,255,163,99,68,255,88,255,66,197,255,30,93,255,82,57,255,39,88,98,98,98,96,255,26,54,255,175,255,238,255,59,89,172,94,145,170,91,255,34,154,255,2,30,255,69,255,255,17,136,100,98,96,94,255,21,165,255,255,255,255,255,89,93,168,93,255,22,88,255,255,79,255,176,192,255,201,66,101,255,77,97,95,94,93,73,62,76,78,85,67,46,46,72,89,62,56,75,88,92,91,90,91,82,89,90,86,89,95,93,77,85,91,92,94,96,88,95,85,89,90,87,88,85,83,84,94,86,86,82,85,85,85,86,90,90,89,88,88,90,90,87,92,92,90];
   const defaults = {auto: false, skipCountdown: true, step: 8, maxMinutes: 8,
     garageTemplate: null, countdownTemplate: DEFAULT_COUNTDOWN};
@@ -76,8 +77,9 @@
       : redRatio>=.38&&whiteRatio>=.025);
     const countdownScore=hud?match(d,COUNTDOWN,settings.countdownTemplate):-1;
     const countdown=hud&&countdownScore>=.58;
-    return {garage,hud,countdown,green,red,redRatio,whiteRatio,garageScore,countdownScore,
-      state:garage?'车库':countdown?'倒计时':hud?'开局 HUD':'未知 / 战斗后期'};
+      const badgeScore=match(d,WAIT_BADGE,settings.waitTemplates?.[0]), typeScore=match(d,WAIT_TYPES,settings.waitTemplates?.[1]), waiting=!hud&&badgeScore>=.82&&typeScore>=.82;
+    return {garage,hud,countdown,waiting,green,red,redRatio,whiteRatio,garageScore,countdownScore,badgeScore,typeScore,
+      state:waiting?'匹配等待':garage?'车库':countdown?'倒计时':hud?'开局 HUD':'未知 / 战斗后期'};
   }
   // Locate a countdown boundary without OCR or one-second linear scanning.
   // All intermediate probes are temporary; only a confirmed boundary is used.
@@ -128,7 +130,7 @@
     if(!absent(await probe(hi+1)))return fallback;
     return {target:hi,confirmed:true};
   }
-  const autoEligible=(f,settings)=>f.garage||(settings.skipCountdown&&f.countdown);
+  const autoEligible=(f,settings)=>f.garage||f.waiting||(settings.skipCountdown&&f.countdown);
   // Pure functions are also accessible to a local Node smoke test.
   if(typeof document==='undefined'){if(typeof module!=='undefined')module.exports={classify,defaults,autoEligible,locateCountdown};return;}
 
@@ -168,7 +170,7 @@
   </style>
   <section id="panel" hidden>
     <h3>坦克世界 · 录播跳转</h3>
-    <label>自动跳过车库<input id="auto" type="checkbox"></label>
+    <label>自动跳过车库和匹配等待<input id="auto" type="checkbox"></label>
     <label>尝试跳过战斗倒计时<input id="countdown" type="checkbox"></label>
     <label>扫描步长<select id="step"><option>5</option><option>8</option><option>10</option><option>15</option></select></label>
     <label>搜索上限（分钟）<select id="limit"><option>3</option><option>5</option><option>8</option><option>15</option></select></label>
@@ -177,6 +179,7 @@
     <details><summary>识别调试与校准</summary>
       <button class="secondary" id="test">检测当前帧</button>
       <button class="secondary" id="calGarage">标记当前帧为车库</button>
+      <button class="secondary" id="calWait">标记当前帧为匹配等待</button>
       <button class="secondary" id="calCount">标记当前帧为倒计时</button>
       <button class="secondary" id="reset">重置识别模板</button>
       <div id="debug"></div>
@@ -234,7 +237,7 @@
   $('countdown').onchange=()=>{cfg.skipCountdown=$('countdown').checked;save();};
   $('step').onchange=()=>{cfg.step=+$('step').value;save();};
   $('limit').onchange=()=>{cfg.maxMinutes=+$('limit').value;save();};
-  $('test').onclick=()=>{try{const v=player(),f=classify(frame(v),cfg);report(v,f);status(f.state);}catch(e){status(e.message);}};
+  $('test').onclick=()=>{try{const v=player(),d=frame(v),f=classify(d,cfg);report(v,f);status(f.state);}catch(e){status(e.message);}}; $('calWait').onclick=()=>{try{const v=player();if(!v.paused)throw Error('请先暂停在匹配等待画面');const d=frame(v),f=classify(d,cfg);if(f.hud||f.garage)throw Error('请暂停在匹配等待画面');cfg.waitTemplates=[crop(d,WAIT_BADGE),crop(d,WAIT_TYPES)];save();report(v,classify(d,cfg));status('匹配等待模板已保存');}catch(e){status(e.message);}};
   function calibrate(type){
     try{const v=player(),d=frame(v),f=classify(d,cfg);
       if(type==='garage'){
@@ -249,7 +252,7 @@
   }
   $('calGarage').onclick=()=>calibrate('garage');
   $('calCount').onclick=()=>calibrate('countdown');
-  $('reset').onclick=()=>{cfg.garageTemplate=null;cfg.countdownTemplate=DEFAULT_COUNTDOWN;save();status('已重置识别模板');};
+  $('reset').onclick=()=>{cfg.garageTemplate=null;cfg.countdownTemplate=DEFAULT_COUNTDOWN;cfg.waitTemplates=null;save();status('已重置识别模板');};
 
   const videoKey=()=>location.pathname+'?p='+(new URLSearchParams(location.search).get('p')||'1');
   function assertScan(s){
@@ -309,7 +312,7 @@
     try{first=classify(frame(v),cfg);}catch(e){status(e.message);return;}
     if(auto&&!autoEligible(first,cfg))return;
     // Manual mode also stays conservative: previous/late battle frames are ambiguous.
-    if(!first.garage&&!first.countdown){
+    if(!first.garage&&!first.waiting&&!first.countdown){
       status('请在车库或倒计时画面使用，避免误跳正在进行的战斗。');return;
     }
     const s={v,url:videoKey(),src:v.currentSrc,origin:v.currentTime,wasPlaying:!v.paused,cancel:false,settings:{...cfg}};
@@ -367,10 +370,10 @@
     if(v.paused&&!manual)return;
     try{
       const f=classify(frame(v),cfg);lastError='';
-      if(manual)report(v,f);
+      report(v,f);status('上次检测（'+format(v.currentTime)+'）：'+f.state);
       if(!autoEligible(f,cfg)){
         stable=0;armed=true;
-        if(manual){manualUntil=0;status('当前位置：'+f.state+'\n未确认车库或倒计时，不自动跳过。');}
+        if(manual){manualUntil=0;status('上次检测（'+format(v.currentTime)+'）：'+f.state+'\n未确认车库或倒计时，不自动跳过。');}
         return;
       }
       if(armed&&++stable>=2){manualUntil=0;start(true);}
